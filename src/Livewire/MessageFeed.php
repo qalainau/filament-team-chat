@@ -140,7 +140,10 @@ class MessageFeed extends Component
 
         $message->update([
             'body' => $this->editBody,
-            'body_html' => Str::markdown($this->editBody),
+            'body_html' => Str::markdown($this->editBody, [
+                'html_input' => 'strip',
+                'allow_unsafe_links' => false,
+            ]),
             'edited_at' => now(),
         ]);
 
