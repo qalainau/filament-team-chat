@@ -30,7 +30,7 @@ class SecureAttachments extends Command
                 $path = $attachment->file_path;
                 if ($target !== 'public' && Storage::disk($target)->exists($path) && Storage::disk('public')->exists($path)) {
                     if ($this->fileHash('public', $path) !== $this->fileHash($target, $path)) {
-                        $this->warn('Conflicting copies for attachment '.$attachment->id.': '.$path);
+                        $this->warn('Conflicting copies for attachment '.$attachment->id.': '.$path.' (the public copy is still public; compare the two files and remove the wrong one)');
                         $conflicts = true;
 
                         continue;
@@ -58,6 +58,7 @@ class SecureAttachments extends Command
                                 $this->moveFile($source, $quarantineDisk, $path, $destination);
                             }
                         }
+                        $this->recordQuarantine($quarantineDisk, $attachment);
                         $attachment->delete();
                     }
                     $quarantined++;
@@ -102,10 +103,44 @@ class SecureAttachments extends Command
         }
     }
 
+    /**
+     * Append the attachment's metadata to the quarantine manifest so the file can be traced back to its message.
+     */
+    protected function recordQuarantine(string $disk, Attachment $attachment): void
+    {
+        $line = json_encode([
+            'attachment_id' => $attachment->getKey(),
+            'message_id' => $attachment->message_id,
+            'file_name' => $attachment->file_name,
+            'file_path' => $attachment->file_path,
+            'mime_type' => $attachment->mime_type,
+            'quarantined_at' => now()->toIso8601String(),
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        $manifest = 'team-chat-quarantine/manifest.jsonl';
+        $existing = Storage::disk($disk)->exists($manifest) ? Storage::disk($disk)->get($manifest) : '';
+
+        if (! Storage::disk($disk)->put($manifest, $existing.$line.PHP_EOL)) {
+            throw new RuntimeException('Unable to write the quarantine manifest');
+        }
+    }
+
     protected function moveFile(string $source, string $target, string $path, string $destination): void
     {
         if (Storage::disk($target)->exists($destination)) {
-            throw new RuntimeException('Refusing to overwrite quarantined attachment '.$destination);
+            if ($this->fileHash($target, $destination) === $this->fileHash($source, $path)) {
+                if (! Storage::disk($source)->delete($path)) {
+                    throw new RuntimeException('Unable to remove original attachment '.$path);
+                }
+
+                return;
+            }
+
+            $suffix = 1;
+            while (Storage::disk($target)->exists($destination.'.'.$suffix)) {
+                $suffix++;
+            }
+            $destination .= '.'.$suffix;
         }
 
         $stream = Storage::disk($source)->readStream($path);

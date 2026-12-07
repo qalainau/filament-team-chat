@@ -223,11 +223,7 @@ class MessageFeed extends Component
             $message->updateQuietly(['body_html' => $html]);
         });
 
-        foreach (MessageNotifications::forMessage($message->id) as $notification) {
-            $data = json_decode($notification->data, true);
-            $data['body_preview'] = str($message->body)->limit(100)->toString();
-            DB::table('notifications')->where('id', $notification->id)->update(['data' => json_encode($data)]);
-        }
+        MessageNotifications::updatePreview($message->id, $message->body);
 
         $this->cancelEditing();
     }
@@ -249,9 +245,7 @@ class MessageFeed extends Component
             $attachment->delete();
         }
 
-        foreach (MessageNotifications::forMessage($message->id) as $notification) {
-            DB::table('notifications')->where('id', $notification->id)->delete();
-        }
+        MessageNotifications::deleteFor($message->id);
 
         $message->delete();
     }

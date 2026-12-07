@@ -67,7 +67,7 @@
 - **RTL & i18n** — Right-to-left layout support; English, Japanese, and Persian translations
 - **UUID / ULID Keys** — Works with UUID or ULID user and tenant primary keys
 - **Dark Mode** — Follows your Filament panel theme
-- **128 Tests** — Comprehensive test suite with Orchestra Testbench
+- **310 Tests** — Comprehensive test suite with Orchestra Testbench
 
 ## Installation
 
@@ -172,19 +172,59 @@ return [
     ],
 
     'uploads' => [
-        'disk' => 'public',
+        'disk' => 'local', // private by default; files are served through an authorized route
         'directory' => 'team-chat-attachments',
         'max_size' => 10240, // KB
+        'allowed_extensions' => [
+            'jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'txt', 'csv', 'zip',
+            'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'mp3', 'mp4', 'mov',
+        ],
     ],
+
+    'reactions' => ['emojis' => ['👍', '👎', '😄', '🎉', '❤️', '🚀', '👀', '🤔']],
+
+    'profile' => ['show_email' => false],
+
+    'mentions' => ['max_per_message' => 20],
+
+    // Per user, per minute (channels and direct_messages: per hour)
+    'rate_limits' => ['search' => 60, 'messages' => 30, 'reactions' => 60, 'channels' => 5, 'direct_messages' => 20],
+
+    'feed' => ['page_size' => 50],
+
+    'presence' => ['online_window_minutes' => 5],
 
     'tenancy' => [
         'enabled' => false,
         'model' => null,    // e.g. \App\Models\Team::class
         'resolver' => null, // null = Filament::getTenant()
+        'users_relationship' => 'members', // tenant relationship that returns its users
         'key_type' => 'int', // 'int', 'uuid', or 'ulid'
     ],
 ];
 ```
+
+| Key | Description |
+|---|---|
+| `uploads.disk` | Disk for attachments. Keep it private (`local`, or a private S3 bucket). Files are streamed through the panel route `team-chat/attachments/{attachment}` only to users who can see the message. |
+| `uploads.allowed_extensions` | Allowed upload types. Never add HTML, SVG, XML or script types: they would run on your panel's origin. |
+| `reactions.emojis` | The only reactions users can add. |
+| `profile.show_email` | Show email addresses on profile cards. Off by default. |
+| `mentions.max_per_message` | Maximum number of users one message can mention. |
+| `rate_limits` | Per-user limits. A user who goes over sees a "too many requests" error. |
+| `feed.page_size` | Messages loaded at once; older messages load as you scroll up. |
+| `presence.online_window_minutes` | A user is shown as online only if they were active within this window. |
+
+### Securing Existing Attachments
+
+Before 0.6.0, attachments were stored on the `public` disk. After upgrading, move them to the private disk and quarantine files that browsers could run (HTML, SVG, XML, JavaScript, Flash):
+
+```bash
+php artisan team-chat:secure-attachments          # dry run: shows what would change
+php artisan team-chat:secure-attachments --force  # moves and quarantines the files
+```
+
+Quarantined files are moved to `team-chat-quarantine/` on the private disk, and their attachment rows are removed. If your published `config/team-chat.php` still has `'disk' => 'public'`, change it to a private disk first; the command warns you if it is still public.
 
 ### Multi-Tenancy
 
@@ -195,6 +235,10 @@ Set `tenancy.enabled` to `true` to scope channels and conversations per team. Th
 | Auto (default) | `null` | Uses `Filament::getTenant()` |
 | Callable | `fn () => auth()->user()->team_id` | Custom closure |
 | Class | `TenantResolver::class` | Must have `resolve()` method |
+
+When no tenant can be resolved, no channels or conversations are returned (the scope fails closed).
+
+Users can only find, DM and @mention users of the current tenant. The plugin reads them from the tenant relationship named in `tenancy.users_relationship` (default `members`). With a custom resolver, also set `tenancy.model` so the tenant can be loaded; otherwise the user list stays empty and a warning is logged.
 
 ### Restricting Who Can Chat
 
@@ -241,6 +285,8 @@ If your user (or tenant) model uses UUID or ULID primary keys, set `user_key_typ
 
 All features are available as PHP classes — useful for seeders, commands, or integrations.
 
+These classes trust their arguments: they do not check whether the user may post in the channel, see the message, or use the emoji. The chat UI checks this before calling them. If you pass user input to them yourself, check access first, for example with `$channel->isWritableBy($user)` or `$message->isAccessibleBy($user)`.
+
 ### Channels & DMs
 
 ```php
@@ -274,7 +320,7 @@ $message = app(SendMessage::class)->execute(
     messageable: $channel,    // Channel or Conversation
     userId: $user->id,
     body: 'Hello @Jordan! Check this **bold** text.',
-    parentId: null,           // set for thread replies
+    parentId: null,           // thread replies: a top-level message in the same channel or DM
     files: [],                // array of UploadedFile
 );
 ```
@@ -339,7 +385,7 @@ composer test
 php artisan test --filter=TeamChat
 ```
 
-102 tests covering channels, DMs, threads, reactions, mentions, attachments, search, read receipts, notifications, user status, and channel management.
+310 tests covering channels, DMs, threads, reactions, mentions, attachments, search, read receipts, notifications, user status, channel management, access control, tenancy, and input limits.
 
 ## Changelog
 

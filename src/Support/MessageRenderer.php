@@ -136,7 +136,7 @@ class MessageRenderer
                 continue;
             }
 
-            $part = preg_replace_callback('/(?<![\p{L}\p{N}_.\-\/@])@([\p{L}\p{N}_]+)/u', function (array $match) use ($users): string {
+            $part = preg_replace_callback('/(?<![A-Za-z0-9_.\-\/@])@([\p{L}\p{N}_]+)/u', function (array $match) use ($users): string {
                 $name = $match[1];
                 if (in_array($name, ['channel', 'here'], true)) {
                     return '<span class="tc-mention tc-mention--'.$name.'">@'.$name.'</span>';

@@ -64,7 +64,7 @@ it('reports conflicting copies and keeps both even when the attachment is danger
     $attachment = roundThreeAttachment($this, path: $path);
     Storage::disk('local')->put($path, 'different bytes');
     $this->artisan('team-chat:secure-attachments', $force ? ['--force' => true] : [])
-        ->expectsOutput('Conflicting copies for attachment '.$attachment->id.': '.$path)
+        ->expectsOutput('Conflicting copies for attachment '.$attachment->id.': '.$path.' (the public copy is still public; compare the two files and remove the wrong one)')
         ->assertExitCode(1);
     expect(Storage::disk('public')->get($path))->toBe('original bytes');
     expect(Storage::disk('local')->get($path))->toBe('different bytes');
@@ -258,7 +258,7 @@ it('does not parse or highlight mentions embedded in email addresses or package 
     expect($message->mentions()->count())->toBe(0);
     expect($message->body_html)->not->toContain('tc-mention');
     Notification::assertNothingSent();
-})->with(['foo', '123', '_', '.', '-', '/', 'npm/', '@', '山田']);
+})->with(['foo', '123', '_', '.', '-', '/', 'npm/', '@']);
 
 it('parses and highlights valid mentions following whitespace or punctuation', function () {
     $message = app(SendMessage::class)->execute($this->channel, $this->user->id, 'Hi (@Bob), @here');
@@ -295,4 +295,97 @@ it('does not repeat existing broadcast notifications on edit and removes deleted
     expect($message->mentions()->count())->toBe(1);
     $component->call('startEditing', $message->id)->set('editBody', 'no broadcast')->call('saveEdit');
     expect($message->mentions()->count())->toBe(0);
+});
+
+it('mentions users right after Japanese text', function () {
+    $tanaka = User::factory()->create(['name' => '田中']);
+    $this->channel->members()->attach($tanaka->id);
+    $message = app(SendMessage::class)->execute($this->channel, $this->user->id, 'お願い@Bob 確認@田中');
+
+    expect($message->mentions()->where('type', 'user')->pluck('user_id')->sort()->values()->all())->toBe([$this->peer->id, $tanaka->id])
+        ->and($message->body_html)->toContain('@Bob</span>', '@田中</span>');
+});
+
+it('never notifies the same user twice for one message when mentions are toggled by editing', function () {
+    $message = app(SendMessage::class)->execute($this->channel, $this->user->id, '@channel @Bob first');
+    $notificationsForBob = fn (): int => DB::table('notifications')->where('notifiable_id', $this->peer->id)->count();
+    expect($notificationsForBob())->toBe(2);
+
+    $component = livewire(MessageFeed::class, ['initialType' => 'channel', 'initialId' => $this->channel->id]);
+    foreach (range(1, 3) as $round) {
+        $component->call('startEditing', $message->id)->set('editBody', 'nothing')->call('saveEdit');
+        $component->call('startEditing', $message->id)->set('editBody', '@channel @here @Bob back')->call('saveEdit');
+    }
+
+    expect($notificationsForBob())->toBe(2)
+        ->and($message->mentions()->pluck('type')->sort()->values()->all())->toBe(['channel', 'here', 'user']);
+});
+
+it('does not send broadcast notifications when @channel is added by an edit', function () {
+    $message = app(SendMessage::class)->execute($this->channel, $this->user->id, 'plain');
+    livewire(MessageFeed::class, ['initialType' => 'channel', 'initialId' => $this->channel->id])
+        ->call('startEditing', $message->id)->set('editBody', '@channel now')->call('saveEdit');
+
+    expect(DB::table('notifications')->count())->toBe(0)
+        ->and($message->mentions()->where('type', 'channel')->count())->toBe(1);
+});
+
+it('updates and deletes every notification of a message in batches', function () {
+    $carol = User::factory()->create(['name' => 'Carol']);
+    $this->channel->members()->attach($carol->id);
+    $message = app(SendMessage::class)->execute($this->channel, $this->user->id, '@channel hello');
+    $other = app(SendMessage::class)->execute($this->channel, $this->user->id, '@channel other');
+
+    MessageNotifications::updatePreview($message->id, 'edited text');
+    $previews = DB::table('notifications')->pluck('data')->map(fn ($data) => json_decode($data, true))
+        ->mapWithKeys(fn ($data, $index) => [$index => [$data['message_id'], $data['body_preview']]]);
+    expect($previews->where(0, $message->id)->pluck(1)->unique()->all())->toBe(['edited text'])
+        ->and($previews->where(0, $other->id)->pluck(1)->unique()->all())->toBe(['@channel other']);
+
+    MessageNotifications::deleteFor($message->id);
+    expect(MessageNotifications::forMessage($message->id))->toHaveCount(0)
+        ->and(MessageNotifications::forMessage($other->id))->toHaveCount(2);
+});
+
+it('finishes quarantine on a re-run after the original could not be removed', function () {
+    config(['team-chat.uploads.disk' => 'local']);
+    $attachment = roundThreeAttachment($this, 'x.svg', 'x.svg', 'image/svg+xml');
+    Storage::disk('public')->delete('x.svg');
+    Storage::disk('local')->put('x.svg', '<svg/>');
+    Storage::disk('local')->put('team-chat-quarantine/x.svg', '<svg/>');
+
+    $this->artisan('team-chat:secure-attachments', ['--force' => true])->assertSuccessful();
+
+    expect(Storage::disk('local')->exists('x.svg'))->toBeFalse()
+        ->and(Storage::disk('local')->get('team-chat-quarantine/x.svg'))->toBe('<svg/>')
+        ->and($attachment->fresh())->toBeNull();
+});
+
+it('keeps both files when a different file already has the quarantine name', function () {
+    config(['team-chat.uploads.disk' => 'local']);
+    roundThreeAttachment($this, 'x.svg', 'x.svg', 'image/svg+xml');
+    Storage::disk('public')->delete('x.svg');
+    Storage::disk('local')->put('x.svg', '<svg>new</svg>');
+    Storage::disk('local')->put('team-chat-quarantine/x.svg', '<svg>old</svg>');
+
+    $this->artisan('team-chat:secure-attachments', ['--force' => true])->assertSuccessful();
+
+    expect(Storage::disk('local')->get('team-chat-quarantine/x.svg'))->toBe('<svg>old</svg>')
+        ->and(Storage::disk('local')->get('team-chat-quarantine/x.svg.1'))->toBe('<svg>new</svg>');
+});
+
+it('records quarantined attachments in a manifest', function () {
+    config(['team-chat.uploads.disk' => 'local']);
+    $attachment = roundThreeAttachment($this, '報告.html', 'abc.html', 'text/html');
+
+    $this->artisan('team-chat:secure-attachments', ['--force' => true])->assertSuccessful();
+
+    $record = json_decode(trim(Storage::disk('local')->get('team-chat-quarantine/manifest.jsonl')), true);
+    expect($record)->toMatchArray([
+        'attachment_id' => $attachment->id,
+        'message_id' => $attachment->message_id,
+        'file_name' => '報告.html',
+        'file_path' => 'abc.html',
+        'mime_type' => 'text/html',
+    ]);
 });

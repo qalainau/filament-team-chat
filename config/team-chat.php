@@ -81,16 +81,6 @@ return [
         ],
     ],
 
-    /*
-    |--------------------------------------------------------------------------
-    | Multi-Tenancy
-    |--------------------------------------------------------------------------
-    |
-    | Enable multi-tenancy to scope channels and conversations per team.
-    | When enabled, set the tenant model and the method to resolve the
-    | current tenant ID (e.g. from Filament's tenant or auth).
-    |
-    */
     /** Allowed reaction values, including those displayed in the picker. */
     'reactions' => ['emojis' => ['👍', '👎', '😄', '🎉', '❤️', '🚀', '👀', '🤔']],
 
@@ -109,12 +99,22 @@ return [
     /** Presence expires without a recent heartbeat. */
     'presence' => ['online_window_minutes' => 5],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Multi-Tenancy
+    |--------------------------------------------------------------------------
+    |
+    | Enable multi-tenancy to scope channels and conversations per team.
+    | When enabled, set the tenant model and the method to resolve the
+    | current tenant ID (e.g. from Filament's tenant or auth).
+    |
+    */
     'tenancy' => [
-        /** Tenant membership relation used to restrict user discovery. */
-        'users_relationship' => 'members',
         'enabled' => false,
         'model' => null, // e.g. \App\Models\Team::class
-        'resolver' => null, // callable or class that returns current tenant ID
+        'resolver' => null, // null = Filament::getTenant(), or a callable / class that returns the current tenant ID
+        /** Relationship on the tenant model that returns its users; only these users can be found, DMed or mentioned. */
+        'users_relationship' => 'members',
         'key_type' => 'int', // 'int', 'uuid', or 'ulid' — the tenant primary key type
     ],
 ];

@@ -8,6 +8,7 @@ use Filament\TeamChat\Models\Conversation;
 use Filament\TeamChat\Models\Mention;
 use Filament\TeamChat\Models\Message;
 use Filament\TeamChat\Notifications\NewMentionNotification;
+use Filament\TeamChat\Support\MessageNotifications;
 use Filament\TeamChat\Support\MessageRenderer;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -28,7 +29,7 @@ class ParseMentions
             return app(MessageRenderer::class)->render($message->body);
         }
 
-        preg_match_all('/(?<![\p{L}\p{N}_.\-\/@])@([\p{L}\p{N}_]+)/u', $message->body, $matches);
+        preg_match_all('/(?<![A-Za-z0-9_.\-\/@])@([\p{L}\p{N}_]+)/u', $message->body, $matches);
         $names = collect($matches[1] ?? [])->unique();
         $broadcastTypes = $messageable instanceof Channel ? $names->intersect(['channel', 'here'])->values() : collect();
         if ($existingMentions->isNotEmpty()) {
@@ -42,7 +43,7 @@ class ParseMentions
                 }
             }
 
-            if ($broadcastTypes->diff($existingMentions->pluck('type'))->isNotEmpty()) {
+            if (! $isEditing && $broadcastTypes->isNotEmpty()) {
                 $type = $names->contains('channel') ? 'channel' : 'here';
                 DB::afterCommit(fn () => rescue(fn () => $messageable->members()
                     ->whereKeyNot($message->user_id)
@@ -67,6 +68,9 @@ class ParseMentions
 
             $users = $query->whereIn('name', $names->all())->orderBy($key)->limit($maximum)->get();
             $newUsers = $users->whereNotIn($query->getModel()->getKeyName(), $existingMentions->where('type', 'user')->pluck('user_id')->all());
+            $notifyUsers = $isEditing
+                ? $newUsers->whereNotIn($query->getModel()->getKeyName(), MessageNotifications::forMessage($message->id)->pluck('notifiable_id')->map(fn ($id): string => (string) $id)->all())
+                : $newUsers;
             $records = [];
             foreach ($users as $user) {
                 $mentionedUsers[$user->getKey()] = $user->name;
@@ -76,7 +80,9 @@ class ParseMentions
             }
             if ($records !== []) {
                 Mention::insert($records);
-                DB::afterCommit(fn () => rescue(fn () => Notification::send($newUsers, new NewMentionNotification($message, 'user')), report: true));
+            }
+            if ($notifyUsers->isNotEmpty()) {
+                DB::afterCommit(fn () => rescue(fn () => Notification::send($notifyUsers, new NewMentionNotification($message, 'user')), report: true));
             }
         }
 
