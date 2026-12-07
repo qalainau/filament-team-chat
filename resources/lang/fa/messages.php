@@ -1,6 +1,16 @@
 <?php
 
 return [
+    'members_more' => '+:count نفر دیگر',
+    'jump_to_latest' => 'رفتن به جدیدترین پیام‌ها',
+    'channel_read_only' => 'این کانال بایگانی شده و فقط خواندنی است.',
+    'attribute_message' => 'پیام',
+    'attribute_attachments' => 'پیوست‌ها',
+    'attribute_attachment' => 'پیوست',
+    'attribute_topic' => 'موضوع',
+    'too_many_requests' => 'درخواست‌های بیش از حد. لطفاً :seconds ثانیه دیگر دوباره تلاش کنید.',
+    'load_older' => 'بارگذاری پیام‌های قدیمی‌تر',
+
     // Sidebar
     'channels' => 'کانال‌ها',
     'browse_channels' => 'مرور کانال‌ها',

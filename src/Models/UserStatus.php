@@ -46,6 +46,12 @@ class UserStatus extends Model
         return trim(($this->status_emoji ?? '').' '.($this->status_text ?? ''));
     }
 
+    public function isOnline(): bool
+    {
+        return $this->is_online && $this->last_seen_at !== null
+            && $this->last_seen_at->gte(now()->subMinutes(config('team-chat.presence.online_window_minutes', 5)));
+    }
+
     public function markOnline(): void
     {
         $this->update([

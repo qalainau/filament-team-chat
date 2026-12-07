@@ -142,7 +142,7 @@ it('hides profiles excluded by the available users query', function () {
 });
 
 it('rejects unsafe uploads and oversized files', function (string $kind) {
-    Storage::fake('public');
+    Storage::fake('local');
     config()->set('team-chat.uploads.max_size', 100);
     $this->actingAs($this->peer);
     $file = match ($kind) {
@@ -157,14 +157,14 @@ it('rejects unsafe uploads and oversized files', function (string $kind) {
 })->with(['html', 'svg', 'disguised', 'oversized']);
 
 it('allows private members to read and post with a PNG attachment', function () {
-    Storage::fake('public');
+    Storage::fake('local');
     $this->actingAs($this->peer);
     livewire(MessageFeed::class, ['initialType' => 'channel', 'initialId' => $this->channel->id])->assertSee('Private channel secret');
     livewire(MessageComposer::class, ['initialType' => 'channel', 'initialId' => $this->channel->id])
         ->set('body', 'Allowed')->set('files', [UploadedFile::fake()->image('photo.png')])
         ->call('sendMessage')->assertHasNoErrors();
     expect(Message::where('body', 'Allowed')->exists())->toBeTrue()->and(Attachment::count())->toBe(1);
-    Storage::disk('public')->assertExists(Attachment::first()->file_path);
+    Storage::disk('local')->assertExists(Attachment::first()->file_path);
 });
 
 it('allows anyone to read a public channel', function () {
@@ -204,7 +204,7 @@ it('rechecks access after membership is revoked', function () {
 });
 
 it('validates body length and attachment count', function () {
-    Storage::fake('public');
+    Storage::fake('local');
     $this->actingAs($this->peer);
     livewire(MessageComposer::class, ['initialType' => 'channel', 'initialId' => $this->channel->id])
         ->set('body', str_repeat('x', 10001))->call('sendMessage')->assertHasErrors('body');

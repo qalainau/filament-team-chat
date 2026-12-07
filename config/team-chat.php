@@ -69,7 +69,7 @@ return [
     |--------------------------------------------------------------------------
     */
     'uploads' => [
-        'disk' => 'public',
+        'disk' => 'local',
         'directory' => 'team-chat-attachments',
         'max_size' => 10240, // KB
         /**
@@ -91,7 +91,27 @@ return [
     | current tenant ID (e.g. from Filament's tenant or auth).
     |
     */
+    /** Allowed reaction values, including those displayed in the picker. */
+    'reactions' => ['emojis' => ['👍', '👎', '😄', '🎉', '❤️', '🚀', '👀', '🤔']],
+
+    /** Profile email is opt-in. */
+    'profile' => ['show_email' => false],
+
+    /** Maximum distinct recipients for explicit user mentions. */
+    'mentions' => ['max_per_message' => 20],
+
+    /** Per-user limits per minute, except channel and DM creation (per hour). */
+    'rate_limits' => ['search' => 60, 'messages' => 30, 'reactions' => 60, 'channels' => 5, 'direct_messages' => 20],
+
+    /** Message window size for cursor pagination. */
+    'feed' => ['page_size' => 50],
+
+    /** Presence expires without a recent heartbeat. */
+    'presence' => ['online_window_minutes' => 5],
+
     'tenancy' => [
+        /** Tenant membership relation used to restrict user discovery. */
+        'users_relationship' => 'members',
         'enabled' => false,
         'model' => null, // e.g. \App\Models\Team::class
         'resolver' => null, // callable or class that returns current tenant ID

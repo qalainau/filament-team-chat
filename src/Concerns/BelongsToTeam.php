@@ -2,7 +2,7 @@
 
 namespace Filament\TeamChat\Concerns;
 
-use Filament\Facades\Filament;
+use Filament\TeamChat\Support\TenantResolver;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -19,6 +19,8 @@ trait BelongsToTeam
 
             if ($teamId !== null) {
                 $query->where($query->getModel()->getTable().'.team_id', $teamId);
+            } else {
+                $query->whereRaw('1 = 0');
             }
         });
 
@@ -36,25 +38,11 @@ trait BelongsToTeam
         return $this->belongsTo($model, 'team_id');
     }
 
+    /**
+     * Missing tenant context must never expose records from other teams.
+     */
     protected static function resolveCurrentTeamId(): int|string|null
     {
-        $resolver = config('team-chat.tenancy.resolver');
-
-        if (is_callable($resolver)) {
-            return $resolver();
-        }
-
-        if (is_string($resolver) && class_exists($resolver)) {
-            return app($resolver)->resolve();
-        }
-
-        // Default: try Filament's tenant
-        if (class_exists(Filament::class)) {
-            $tenant = Filament::getTenant();
-
-            return $tenant?->getKey();
-        }
-
-        return null;
+        return TenantResolver::currentTeamId();
     }
 }

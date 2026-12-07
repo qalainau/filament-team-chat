@@ -76,20 +76,38 @@ class Message extends Model
     /**
      * Render the message body to safe HTML from its Markdown source.
      *
-     * The stored body_html column is never output directly, so rows written before it was sanitized cannot inject markup.
+     * Only HTML marked by the safe renderer is reused; legacy rows are rendered from Markdown.
      */
     public function renderBodyHtml(?string $body = null): string
     {
+        if ($body === null && ($verifiedHtml = app(MessageRenderer::class)->verified($this->body_html)) !== null) {
+            return $verifiedHtml;
+        }
+
         $mentionedUsers = $this->mentions
             ->where('type', 'user')
             ->filter(fn (Mention $mention): bool => $mention->user !== null)
             ->mapWithKeys(fn (Mention $mention): array => [$mention->user->getKey() => $mention->user->name]);
 
-        return app(MessageRenderer::class)->render($body ?? $this->body, $mentionedUsers);
+        $html = app(MessageRenderer::class)->render($body ?? $this->body, $mentionedUsers);
+
+        if ($body === null && config('app.key')) {
+            static::withoutTimestamps(fn () => static::query()
+                ->whereKey($this->getKey())
+                ->where('body', $this->body)
+                ->where('body_html', $this->getRawOriginal('body_html'))
+                ->update(['body_html' => $html]));
+        }
+
+        return $html;
     }
 
     public function isAccessibleBy(Authenticatable $user): bool
     {
+        if ($this->trashed()) {
+            return false;
+        }
+
         if ($this->messageable_type === (new Channel)->getMorphClass()) {
             return Channel::find($this->messageable_id)?->isAccessibleBy($user) ?? false;
         }
@@ -99,6 +117,17 @@ class Message extends Model
         }
 
         return false;
+    }
+
+    public function isWritableBy(Authenticatable $user): bool
+    {
+        if (! $this->isAccessibleBy($user)) {
+            return false;
+        }
+
+        return $this->messageable instanceof Channel
+            ? $this->messageable->isWritableBy($user)
+            : $this->messageable instanceof Conversation && $this->messageable->hasParticipant($user);
     }
 
     public function isEdited(): bool

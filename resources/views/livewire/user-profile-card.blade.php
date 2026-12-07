@@ -31,11 +31,17 @@
                         <p class="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('team-chat::messages.username') }}</p>
                         <p class="text-sm text-gray-900 dark:text-white">{{ $userName }}</p>
                     </div>
+                    @if(config('team-chat.profile.show_email', false))
                     <div>
                         <p class="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">{{ __('team-chat::messages.email') }}</p>
                         <p class="text-sm text-gray-900 dark:text-white">{{ $email }}</p>
                     </div>
+                    @endif
                 </div>
+
+                @error('userId')
+                    <p class="px-6 text-sm text-red-600" role="alert">{{ $message }}</p>
+                @enderror
 
                 {{-- Actions --}}
                 <div class="border-t border-gray-200 dark:border-gray-700 px-6 py-3 flex gap-2">

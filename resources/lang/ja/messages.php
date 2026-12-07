@@ -1,6 +1,16 @@
 <?php
 
 return [
+    'members_more' => 'ほか :count 人',
+    'jump_to_latest' => '最新に移動',
+    'channel_read_only' => 'このチャンネルはアーカイブされているため、読み取り専用です。',
+    'attribute_message' => 'メッセージ',
+    'attribute_attachments' => '添付ファイル',
+    'attribute_attachment' => '添付ファイル',
+    'attribute_topic' => 'トピック',
+    'too_many_requests' => 'リクエストが多すぎます。:seconds 秒後にもう一度お試しください。',
+    'load_older' => '以前のメッセージを読み込む',
+
     // Sidebar
     'channels' => 'チャンネル',
     'browse_channels' => 'チャンネルを閲覧',

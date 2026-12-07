@@ -3,6 +3,20 @@
     $reactionsEnabled = \Filament\TeamChat\Enums\Feature::Reactions->isEnabled();
 @endphp
 <div class="h-full overflow-y-auto p-4 space-y-1" id="message-feed" wire:poll.{{ config('team-chat.polling.messages', 3) }}s>
+    @if(! $editingMessageId)
+        @foreach($errors->get('editBody') as $error)
+            <p class="text-sm text-red-600" role="alert">{{ $error }}</p>
+        @endforeach
+    @endif
+
+    @if($this->hasOlderMessages)
+        <button wire:click="loadOlder" class="text-sm text-primary-600">{{ __('team-chat::messages.load_older') }}</button>
+    @endif
+
+    @if($beforeId !== null)
+        <button wire:click="jumpToLatest" class="text-sm text-primary-600">{{ __('team-chat::messages.jump_to_latest') }}</button>
+    @endif
+
     @if($this->messages->isEmpty())
         <div class="flex h-full items-center justify-center">
             <p class="text-gray-400 dark:text-gray-500 text-sm">
@@ -36,7 +50,7 @@
                         <div class="ms-auto flex items-center gap-1 transition-opacity md:opacity-0 md:group-hover:opacity-100">
                             @if($threadsEnabled)
                                 <button
-                                    wire:click="openThread({{ $message->id }})"
+                                    wire:click="openThread({{ \Illuminate\Support\Js::from($message->id) }})"
                                     class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 p-0.5"
                                     title="{{ __('team-chat::messages.reply') }}"
                                 >
@@ -45,7 +59,7 @@
                             @endif
                             @if($reactionsEnabled)
                                 <button
-                                    wire:click="toggleEmojiPicker({{ $message->id }})"
+                                    wire:click="toggleEmojiPicker({{ \Illuminate\Support\Js::from($message->id) }})"
                                     class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 p-0.5"
                                     title="{{ __('team-chat::messages.react') }}"
                                 >
@@ -54,14 +68,14 @@
                             @endif
                             @if($message->user_id === auth()->id())
                                 <button
-                                    wire:click="startEditing({{ $message->id }})"
+                                    wire:click="startEditing({{ \Illuminate\Support\Js::from($message->id) }})"
                                     class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 p-0.5"
                                     title="{{ __('team-chat::messages.edit') }}"
                                 >
                                     <x-heroicon-o-pencil-square class="h-4 w-4" />
                                 </button>
                                 <button
-                                    wire:click="deleteMessage({{ $message->id }})"
+                                    wire:click="deleteMessage({{ \Illuminate\Support\Js::from($message->id) }})"
                                     wire:confirm="{{ __('team-chat::messages.delete_confirm') }}"
                                     class="text-gray-400 hover:text-red-500 p-0.5"
                                     title="{{ __('team-chat::messages.delete') }}"
@@ -87,6 +101,9 @@
                                 <span class="text-gray-400">{{ __('team-chat::messages.edit_hint') }}</span>
                             </div>
                         </form>
+            @foreach($errors->get('editBody') as $error)
+                <p class="mt-1 text-sm text-red-600" role="alert">{{ $error }}</p>
+            @endforeach
                     @else
                         <div class="prose prose-sm dark:prose-invert max-w-none text-gray-700 dark:text-gray-300">
                             {!! $message->renderBodyHtml() !!}
@@ -128,7 +145,7 @@
                         <div class="mt-1 flex flex-wrap gap-1">
                             @foreach($message->reactions->groupBy('emoji') as $emoji => $reactions)
                                 <button
-                                    wire:click="addReaction({{ $message->id }}, '{{ $emoji }}')"
+                                    wire:click="addReaction({{ \Illuminate\Support\Js::from($message->id) }}, {{ \Illuminate\Support\Js::from($emoji) }})"
                                     @class([
                                         'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors',
                                         'border-primary-300 bg-primary-50 text-primary-700 dark:border-primary-600 dark:bg-primary-900/30 dark:text-primary-300' => $reactions->contains('user_id', auth()->id()),
@@ -145,9 +162,9 @@
                     {{-- Inline emoji picker --}}
                     @if($reactionsEnabled && $emojiPickerMessageId === $message->id)
                         <div class="mt-1 flex flex-wrap gap-1 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 p-2 shadow-sm">
-                            @foreach(['👍', '👎', '😄', '🎉', '❤️', '🚀', '👀', '🤔'] as $emoji)
+                            @foreach(config('team-chat.reactions.emojis', []) as $emoji)
                                 <button
-                                    wire:click="addReaction({{ $message->id }}, '{{ $emoji }}')"
+                                    wire:click="addReaction({{ \Illuminate\Support\Js::from($message->id) }}, {{ \Illuminate\Support\Js::from($emoji) }})"
                                     class="rounded p-1 text-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
                                 >
                                     {{ $emoji }}
@@ -159,7 +176,7 @@
                     {{-- Thread indicator --}}
                     @if($threadsEnabled && $message->replies_count > 0)
                         <button
-                            wire:click="openThread({{ $message->id }})"
+                            wire:click="openThread({{ \Illuminate\Support\Js::from($message->id) }})"
                             class="mt-1 flex items-center gap-1 text-xs text-primary-600 dark:text-primary-400 hover:underline"
                         >
                             <x-heroicon-o-chat-bubble-left class="h-3.5 w-3.5" />

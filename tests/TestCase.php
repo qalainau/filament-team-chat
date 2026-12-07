@@ -21,6 +21,7 @@ use Filament\TeamChat\FilamentTeamChatPlugin;
 use Filament\TeamChat\FilamentTeamChatServiceProvider;
 use Filament\Widgets\WidgetsServiceProvider;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
@@ -103,6 +104,7 @@ class TestPanelProvider extends PanelProvider
             ->path('admin')
             ->login()
             ->middleware([
+                SubstituteBindings::class,
                 StartSession::class,
                 ShareErrorsFromSession::class,
                 DisableBladeIconComponents::class,

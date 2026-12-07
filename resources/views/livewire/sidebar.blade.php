@@ -54,9 +54,9 @@
             {{-- Channel List --}}
             <nav class="mt-1 space-y-0.5 px-2">
                 @foreach($this->channels as $channel)
-                    @php $unread = $channel->unreadCountFor(auth()->id()); @endphp
+                    @php $unread = $this->unreadCounts[$channel->getMorphClass()][$channel->id] ?? 0; @endphp
                     <button
-                        wire:click="selectChannel({{ $channel->id }})"
+                        wire:click="selectChannel({{ \Illuminate\Support\Js::from($channel->id) }})"
                         @class([
                             'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors',
                             'bg-primary-50 text-primary-700 dark:bg-primary-900/50 dark:text-primary-300' => $activeType === 'channel' && $activeId === $channel->id,
@@ -91,7 +91,7 @@
                                 <span class="text-gray-400">#</span> {{ $channel->name }}
                             </span>
                             <button
-                                wire:click="joinChannel({{ $channel->id }})"
+                                wire:click="joinChannel({{ \Illuminate\Support\Js::from($channel->id) }})"
                                 class="text-xs text-primary-600 hover:text-primary-700 font-medium"
                             >
                                 {{ __('team-chat::messages.join') }}
@@ -143,9 +143,9 @@
         {{-- Conversation List --}}
         <nav class="mt-1 space-y-0.5 px-2">
             @foreach($this->conversations as $conversation)
-                @php $unread = $conversation->unreadCountFor(auth()->id()); @endphp
+                @php $unread = $this->unreadCounts[$conversation->getMorphClass()][$conversation->id] ?? 0; @endphp
                 <button
-                    wire:click="selectConversation({{ $conversation->id }})"
+                    wire:click="selectConversation({{ \Illuminate\Support\Js::from($conversation->id) }})"
                     @class([
                         'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors',
                         'bg-primary-50 text-primary-700 dark:bg-primary-900/50 dark:text-primary-300' => $activeType === 'conversation' && $activeId === $conversation->id,

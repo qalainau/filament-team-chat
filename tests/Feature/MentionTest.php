@@ -77,8 +77,8 @@ it('parses multiple mentions in one message', function () {
         body: '@Alice and @Bob please review @channel',
     );
 
-    expect(Mention::count())->toBe(3);
-    expect(Mention::where('type', 'user')->count())->toBe(2);
+    expect(Mention::count())->toBe(2);
+    expect(Mention::where('type', 'user')->count())->toBe(1);
     expect(Mention::where('type', 'channel')->count())->toBe(1);
 });
 

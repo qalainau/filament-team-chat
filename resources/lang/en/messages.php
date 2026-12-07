@@ -1,6 +1,16 @@
 <?php
 
 return [
+    'members_more' => '+:count more',
+    'jump_to_latest' => 'Jump to latest',
+    'channel_read_only' => 'This channel is archived and read-only.',
+    'attribute_message' => 'message',
+    'attribute_attachments' => 'attachments',
+    'attribute_attachment' => 'attachment',
+    'attribute_topic' => 'topic',
+    'too_many_requests' => 'Too many requests, try again in :seconds seconds.',
+    'load_older' => 'Load older messages',
+
     // Sidebar
     'channels' => 'Channels',
     'browse_channels' => 'Browse channels',

@@ -2,93 +2,89 @@
 
 namespace Filament\TeamChat\Actions;
 
+use Filament\TeamChat\FilamentTeamChatPlugin;
 use Filament\TeamChat\Models\Channel;
+use Filament\TeamChat\Models\Conversation;
 use Filament\TeamChat\Models\Mention;
 use Filament\TeamChat\Models\Message;
 use Filament\TeamChat\Notifications\NewMentionNotification;
 use Filament\TeamChat\Support\MessageRenderer;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 
 class ParseMentions
 {
     /**
-     * Parse @mentions from message body and create Mention records.
-     * Returns the body with mentions converted to HTML spans.
+     * Record bounded mentions with membership applied in SQL, and notify after commit.
      */
-    public function execute(Message $message, string $bodyHtml): string
+    public function execute(Message $message, string $bodyHtml, bool $isEditing = false): string
     {
-        $userModel = config('team-chat.user_model');
-        $message->load('user');
-
-        // Parse @channel — notify all channel members
-        if (preg_match('/@channel\b/', $message->body)) {
-            Mention::create([
-                'message_id' => $message->id,
-                'type' => 'channel',
-            ]);
-
-            $this->notifyChannelMembers($message, 'channel');
-        }
-
-        // Parse @here — notify all channel members
-        if (preg_match('/@here\b/', $message->body)) {
-            Mention::create([
-                'message_id' => $message->id,
-                'type' => 'here',
-            ]);
-
-            if (! preg_match('/@channel\b/', $message->body)) {
-                $this->notifyChannelMembers($message, 'here');
-            }
-        }
-
-        // Parse @username mentions
-        preg_match_all('/@(\w+)/', $message->body, $matches);
-
+        $message->loadMissing(['user', 'messageable']);
+        $messageable = $message->messageable;
         $mentionedUsers = [];
+        $existingMentions = $isEditing ? $message->mentions()->get() : collect();
 
-        $mentionedNames = collect($matches[1] ?? [])
-            ->reject(fn (string $name) => in_array($name, ['channel', 'here']))
-            ->unique();
+        if (! $messageable || ! $message->isWritableBy($message->user)) {
+            return app(MessageRenderer::class)->render($message->body);
+        }
 
-        if ($mentionedNames->isNotEmpty()) {
-            $users = $userModel::whereIn('name', $mentionedNames->all())->get();
+        preg_match_all('/(?<![\p{L}\p{N}_.\-\/@])@([\p{L}\p{N}_]+)/u', $message->body, $matches);
+        $names = collect($matches[1] ?? [])->unique();
+        $broadcastTypes = $messageable instanceof Channel ? $names->intersect(['channel', 'here'])->values() : collect();
+        if ($existingMentions->isNotEmpty()) {
+            $message->mentions()->whereIn('type', ['channel', 'here'])->whereNotIn('type', $broadcastTypes)->delete();
+        }
 
-            foreach ($users as $user) {
-                $mentionedUsers[$user->getKey()] = $user->name;
-
-                Mention::create([
-                    'message_id' => $message->id,
-                    'user_id' => $user->id,
-                    'type' => 'user',
-                ]);
-
-                // Notify mentioned user (skip self)
-                if ($user->id !== $message->user_id) {
-                    $user->notify(new NewMentionNotification($message, 'user'));
+        if ($messageable instanceof Channel) {
+            foreach (['channel', 'here'] as $type) {
+                if ($names->contains($type) && ! $existingMentions->contains('type', $type)) {
+                    Mention::create(['message_id' => $message->id, 'type' => $type]);
                 }
             }
+
+            if ($broadcastTypes->diff($existingMentions->pluck('type'))->isNotEmpty()) {
+                $type = $names->contains('channel') ? 'channel' : 'here';
+                DB::afterCommit(fn () => rescue(fn () => $messageable->members()
+                    ->whereKeyNot($message->user_id)
+                    ->chunkById(500, fn ($users) => Notification::send($users, new NewMentionNotification($message, $type))), report: true));
+            }
         }
 
-        return app(MessageRenderer::class)->highlightMentions($bodyHtml, $mentionedUsers);
-    }
+        $names = $names->reject(fn (string $name): bool => in_array($name, ['channel', 'here'], true))->take(50);
+        $maximum = max(0, (int) config('team-chat.mentions.max_per_message', 20));
 
-    protected function notifyChannelMembers(Message $message, string $mentionType): void
-    {
-        if ($message->messageable_type !== Channel::class) {
-            return;
+        if ($names->isNotEmpty() && $maximum > 0) {
+            $query = FilamentTeamChatPlugin::get()->getAvailableUsersQuery($message->user);
+            $key = $query->getModel()->getQualifiedKeyName();
+
+            if ($messageable instanceof Channel && $messageable->isPrivate()) {
+                $members = $messageable->members();
+                $query->whereIn($key, $members->select($members->getRelated()->getQualifiedKeyName()));
+            } elseif ($messageable instanceof Conversation) {
+                $participants = $messageable->participants();
+                $query->whereIn($key, $participants->select($participants->getRelated()->getQualifiedKeyName()));
+            }
+
+            $users = $query->whereIn('name', $names->all())->orderBy($key)->limit($maximum)->get();
+            $newUsers = $users->whereNotIn($query->getModel()->getKeyName(), $existingMentions->where('type', 'user')->pluck('user_id')->all());
+            $records = [];
+            foreach ($users as $user) {
+                $mentionedUsers[$user->getKey()] = $user->name;
+            }
+            foreach ($newUsers as $user) {
+                $records[] = ['message_id' => $message->id, 'user_id' => $user->getKey(), 'type' => 'user', 'created_at' => now(), 'updated_at' => now()];
+            }
+            if ($records !== []) {
+                Mention::insert($records);
+                DB::afterCommit(fn () => rescue(fn () => Notification::send($newUsers, new NewMentionNotification($message, 'user')), report: true));
+            }
         }
 
-        $channel = Channel::find($message->messageable_id);
-
-        if (! $channel) {
-            return;
+        if ($existingMentions->isNotEmpty()) {
+            $message->mentions()->where('type', 'user')->whereNotIn('user_id', array_keys($mentionedUsers))->delete();
         }
+        $message->unsetRelation('mentions');
 
-        $channel->members()
-            ->where('user_id', '!=', $message->user_id)
-            ->get()
-            ->each(fn ($member) => $member->notify(
-                new NewMentionNotification($message, $mentionType),
-            ));
+        return app(MessageRenderer::class)->render($message->body, $mentionedUsers);
     }
 }

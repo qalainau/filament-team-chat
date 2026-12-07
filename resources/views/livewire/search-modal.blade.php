@@ -34,7 +34,7 @@
                     @else
                         @foreach($this->results as $message)
                             <button
-                                wire:click="goToMessage({{ $message->id }}, '{{ addslashes($message->messageable_type) }}', {{ $message->messageable_id }})"
+                                wire:click="goToMessage({{ \Illuminate\Support\Js::from($message->id) }})"
                                 class="flex w-full gap-3 px-4 py-3 text-start hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
                                 wire:key="search-{{ $message->id }}"
                             >
@@ -52,7 +52,7 @@
                                             {{ $message->created_at->format('m/d H:i') }}
                                         </span>
                                         <span class="text-xs text-gray-400">
-                                            @if($message->messageable_type === 'Filament\\TeamChat\\Models\\Channel')
+                                            @if($message->messageable_type === (new \Filament\TeamChat\Models\Channel)->getMorphClass())
                                                 #{{ $message->messageable->name ?? '' }}
                                             @else
                                                 DM
@@ -67,6 +67,9 @@
                         @endforeach
                     @endif
                 </div>
+                @error('query')
+                    <p class="p-4 text-sm text-red-600" role="alert">{{ $message }}</p>
+                @enderror
             </div>
         </div>
     @endif

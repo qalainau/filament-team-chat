@@ -8,7 +8,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
-    Storage::fake('public');
+    Storage::fake('local');
 
     $this->user = User::factory()->create();
     $this->actingAs($this->user);
@@ -39,7 +39,7 @@ it('can send a message with file attachments', function () {
         ->and($attachment->mime_type)->toBe('image/jpeg')
         ->and($attachment->file_size)->toBeGreaterThan(0);
 
-    Storage::disk('public')->assertExists($attachment->file_path);
+    Storage::disk('local')->assertExists($attachment->file_path);
 });
 
 it('can send multiple files with one message', function () {

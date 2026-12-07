@@ -6,6 +6,7 @@ use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Enums\Width;
 use Filament\TeamChat\Enums\Feature;
+use Filament\TeamChat\Models\Message;
 use Livewire\Attributes\On;
 
 class TeamChat extends Page
@@ -78,6 +79,12 @@ class TeamChat extends Page
     public function openThread(int $messageId): void
     {
         if (! Feature::Threads->isEnabled()) {
+            return;
+        }
+
+        $message = Message::find($messageId);
+
+        if (! $message?->isAccessibleBy(auth()->user()) || $message->parent_id !== null) {
             return;
         }
 

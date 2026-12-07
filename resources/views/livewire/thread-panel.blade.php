@@ -1,4 +1,5 @@
 <div class="flex h-full flex-col" wire:poll.{{ config('team-chat.polling.messages', 3) }}s>
+    @if($parentMessage)
     {{-- Header --}}
     <div class="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
         <h3 class="font-semibold text-gray-900 dark:text-white">{{ __('team-chat::messages.thread') }}</h3>
@@ -85,5 +86,9 @@
                 <x-heroicon-o-paper-airplane class="h-4 w-4" />
             </button>
         </form>
+            @error('replyBody')
+                <p class="mt-1 text-sm text-red-600" role="alert">{{ $message }}</p>
+            @enderror
     </div>
+    @endif
 </div>

@@ -8,6 +8,8 @@ use Illuminate\Support\Str;
 
 class UserFactory extends Factory
 {
+    protected static ?string $password = null;
+
     protected $model = User::class;
 
     public function definition(): array
@@ -16,7 +18,7 @@ class UserFactory extends Factory
             'name' => $this->faker->name(),
             'email' => $this->faker->unique()->safeEmail(),
             'email_verified_at' => now(),
-            'password' => Hash::make('password'),
+            'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
         ];
     }

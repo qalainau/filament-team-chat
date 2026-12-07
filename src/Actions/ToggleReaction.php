@@ -22,7 +22,7 @@ class ToggleReaction
             return false;
         }
 
-        Reaction::create([
+        Reaction::firstOrCreate([
             'message_id' => $messageId,
             'user_id' => $userId,
             'emoji' => $emoji,

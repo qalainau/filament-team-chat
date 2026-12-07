@@ -19,6 +19,9 @@ class MemberList extends Component
     #[Locked]
     public ?int $messageableId = null;
 
+    #[Locked]
+    public int $totalCount = 0;
+
     #[On('show-members')]
     public function open(string $type, int $id): void
     {
@@ -46,6 +49,7 @@ class MemberList extends Component
 
     public function getMembersProperty(): Collection
     {
+        $this->totalCount = 0;
         if (! $this->messageableType || ! $this->messageableId) {
             return collect();
         }
@@ -57,7 +61,9 @@ class MemberList extends Component
                 return collect();
             }
 
-            return $channel?->members()->with('userStatus')->orderBy('name')->get() ?? collect();
+            $this->totalCount = $channel->members()->count();
+
+            return $channel->members()->with('userStatus')->orderBy('name')->limit(200)->get();
         }
 
         if ($this->messageableType !== 'conversation') {
@@ -70,7 +76,9 @@ class MemberList extends Component
             return collect();
         }
 
-        return $conversation?->participants()->with('userStatus')->orderBy('name')->get() ?? collect();
+        $this->totalCount = $conversation->participants()->count();
+
+        return $conversation->participants()->with('userStatus')->orderBy('name')->limit(200)->get();
     }
 
     public function showProfile(int|string $userId): void

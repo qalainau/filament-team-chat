@@ -6,6 +6,9 @@ use Filament\TeamChat\Actions\SendMessage;
 use Filament\TeamChat\FilamentTeamChatPlugin;
 use Filament\TeamChat\Models\Channel;
 use Filament\TeamChat\Models\Conversation;
+use Filament\TeamChat\Support\ChatRateLimiter;
+use Filament\TeamChat\Support\UploadRules;
+use Filament\TeamChat\Support\ValidatesChatInput;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
@@ -15,6 +18,7 @@ use Livewire\WithFileUploads;
 
 class MessageComposer extends Component
 {
+    use ValidatesChatInput;
     use WithFileUploads;
 
     #[Locked]
@@ -50,7 +54,7 @@ class MessageComposer extends Component
             return;
         }
 
-        $this->messageableType = Channel::class;
+        $this->messageableType = (new Channel)->getMorphClass();
         $this->messageableId = $channelId;
         $this->resetComposer();
     }
@@ -64,30 +68,36 @@ class MessageComposer extends Component
             return;
         }
 
-        $this->messageableType = Conversation::class;
+        $this->messageableType = (new Conversation)->getMorphClass();
         $this->messageableId = $conversationId;
         $this->resetComposer();
     }
 
     public function updatedBody(): void
     {
-        if (preg_match('/@(\w*)$/', $this->body, $matches)) {
-            $this->mentionQuery = $matches[1];
+        if (preg_match('/@([\p{L}\p{N}_]*)$/u', $this->body, $matches)) {
+            $this->mentionQuery = mb_substr($matches[1], 0, 50);
             $this->showMentionSuggestions = true;
         } else {
             $this->showMentionSuggestions = false;
         }
     }
 
+    public function updatedMentionQuery(): void
+    {
+        $this->mentionQuery = mb_substr(preg_replace('/[^\p{L}\p{N}_]/u', '', $this->mentionQuery), 0, 50);
+    }
+
     public function insertMention(string $name): void
     {
-        $this->body = preg_replace('/@\w*$/', '@'.$name.' ', $this->body);
+        $this->body = preg_replace('/@[\p{L}\p{N}_]*$/u', '@'.$name.' ', $this->body);
         $this->showMentionSuggestions = false;
     }
 
     public function removeFile(int $index): void
     {
         array_splice($this->files, $index, 1);
+        $this->resetErrorBag();
     }
 
     public function getMentionSuggestionsProperty(): Collection
@@ -98,8 +108,10 @@ class MessageComposer extends Component
 
         $query = FilamentTeamChatPlugin::get()->getAvailableUsersQuery(auth()->user());
 
+        $this->mentionQuery = mb_substr(preg_replace('/[^\p{L}\p{N}_]/u', '', $this->mentionQuery), 0, 50);
+
         if ($this->mentionQuery !== '') {
-            $query->where('name', 'like', $this->mentionQuery.'%');
+            $query->whereRaw("name LIKE ? ESCAPE '!'", [strtr($this->mentionQuery, ['!' => '!!', '%' => '!%', '_' => '!_', '\\' => '!\\']).'%']);
         }
 
         return $query->orderBy('name')->limit(5)->get(['id', 'name']);
@@ -107,25 +119,28 @@ class MessageComposer extends Component
 
     public function sendMessage(): void
     {
-        abort_unless(in_array($this->messageableType, [Channel::class, Conversation::class], true), 403);
-
-        $messageable = $this->messageableType::find($this->messageableId);
+        $messageable = match ($this->messageableType) {
+            (new Channel)->getMorphClass() => Channel::find($this->messageableId),
+            (new Conversation)->getMorphClass() => Conversation::find($this->messageableId),
+            default => null,
+        };
         abort_unless($messageable instanceof Channel
-            ? $messageable->isAccessibleBy(auth()->user())
+            ? $messageable->isWritableBy(auth()->user())
             : $messageable instanceof Conversation && $messageable->hasParticipant(auth()->user()), 403);
 
-        $extensions = implode(',', config('team-chat.uploads.allowed_extensions', [
-            'jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'txt', 'csv', 'zip',
-            'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'mp3', 'mp4', 'mov',
-        ]));
+        $extensions = implode(',', UploadRules::allowedExtensions());
 
         $this->validate([
             'body' => 'nullable|string|max:10000',
-            'files' => 'array|max:10',
+            'files' => ['bail', 'array', 'max:10'],
             'files.*' => ['file', 'max:'.config('team-chat.uploads.max_size', 10240), 'mimes:'.$extensions, 'extensions:'.$extensions],
         ]);
 
         if (trim($this->body) === '' && empty($this->files)) {
+            return;
+        }
+
+        if (! ChatRateLimiter::attempt($this, 'messages', 'body')) {
             return;
         }
 
@@ -144,9 +159,16 @@ class MessageComposer extends Component
 
     protected function resetComposer(): void
     {
+        $this->resetErrorBag();
         $this->body = '';
         $this->files = [];
         $this->showMentionSuggestions = false;
+    }
+
+    public function getIsReadOnlyProperty(): bool
+    {
+        return $this->messageableType === (new Channel)->getMorphClass()
+            && (Channel::find($this->messageableId)?->isArchived() ?? false);
     }
 
     public function render()

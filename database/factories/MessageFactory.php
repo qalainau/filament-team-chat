@@ -16,11 +16,11 @@ class MessageFactory extends Factory
         $body = $this->faker->sentence();
 
         return [
-            'messageable_type' => Channel::class,
+            'messageable_type' => (new Channel)->getMorphClass(),
             'messageable_id' => 1,
             'user_id' => 1,
             'body' => $body,
-            'body_html' => app(MessageRenderer::class)->toHtml($body),
+            'body_html' => fn (array $attributes): string => app(MessageRenderer::class)->toHtml($attributes['body']),
         ];
     }
 }

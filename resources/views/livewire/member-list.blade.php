@@ -14,7 +14,7 @@
                 <div class="max-h-96 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700">
                     @foreach($this->members as $member)
                         <button
-                            wire:click="showProfile({{ $member->id }})"
+                            wire:click="showProfile({{ \Illuminate\Support\Js::from($member->id) }})"
                             class="flex w-full items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
                         >
                             <div class="relative">
@@ -23,8 +23,8 @@
                                 </div>
                                 <span @class([
                                     'absolute -bottom-0.5 -end-0.5 h-3 w-3 rounded-full border-2 border-white dark:border-gray-800',
-                                    'bg-green-400' => $member->userStatus?->is_online,
-                                    'bg-gray-300 dark:bg-gray-600' => ! $member->userStatus?->is_online,
+                                    'bg-green-400' => $member->userStatus?->isOnline(),
+                                    'bg-gray-300 dark:bg-gray-600' => ! $member->userStatus?->isOnline(),
                                 ])></span>
                             </div>
                             <div class="min-w-0 flex-1 text-start">
@@ -39,6 +39,9 @@
                             </div>
                         </button>
                     @endforeach
+                    @if($this->totalCount > 200)
+                        <p class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">{{ __('team-chat::messages.members_more', ['count' => $this->totalCount - 200]) }}</p>
+                    @endif
                 </div>
             </div>
         </div>

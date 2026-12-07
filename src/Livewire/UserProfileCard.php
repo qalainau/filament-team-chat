@@ -3,6 +3,7 @@
 namespace Filament\TeamChat\Livewire;
 
 use Filament\TeamChat\FilamentTeamChatPlugin;
+use Filament\TeamChat\Support\ChatRateLimiter;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -45,10 +46,10 @@ class UserProfileCard extends Component
 
         $this->userId = $user->id;
         $this->userName = $user->name;
-        $this->email = $user->email;
+        $this->email = config('team-chat.profile.show_email', false) ? $user->email : null;
         $this->displayName = $status?->getDisplayName() ?? $user->name;
         $this->statusDisplay = $status?->getStatusDisplay();
-        $this->isOnline = $status?->is_online ?? false;
+        $this->isOnline = $status?->isOnline() ?? false;
         $this->canSendMessage = FilamentTeamChatPlugin::get()->canMessageUser(auth()->user(), $user->getKey());
         $this->isOpen = true;
     }
@@ -61,6 +62,10 @@ class UserProfileCard extends Component
     public function startDm(): void
     {
         if (! $this->userId || ! FilamentTeamChatPlugin::get()->canMessageUser(auth()->user(), $this->userId)) {
+            return;
+        }
+
+        if (! ChatRateLimiter::attempt($this, 'direct_messages', 'userId')) {
             return;
         }
 

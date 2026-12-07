@@ -6,8 +6,12 @@ use Filament\TeamChat\Enums\Feature;
 use Filament\TeamChat\FilamentTeamChatPlugin;
 use Filament\TeamChat\Models\Channel;
 use Filament\TeamChat\Models\Conversation;
+use Filament\TeamChat\Models\Message;
+use Filament\TeamChat\Support\ChatRateLimiter;
+use Filament\TeamChat\Support\ValidatesChatInput;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Isolate;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
@@ -16,6 +20,8 @@ use Livewire\Component;
 #[Isolate]
 class Sidebar extends Component
 {
+    use ValidatesChatInput;
+
     #[Locked]
     public ?string $activeType = null;
 
@@ -34,12 +40,12 @@ class Sidebar extends Component
     {
         abort_unless(Feature::Channels->isEnabled(), 403);
 
-        $channel = Channel::findOrFail($channelId);
-        abort_unless($channel->isAccessibleBy(auth()->user()), 403);
+        $channel = Channel::find($channelId);
+        abort_unless($channel?->isAccessibleBy(auth()->user()), 403);
 
         // Auto-join public channels on first access
-        if ($channel->isPublic() && ! $channel->members()->where('user_id', auth()->id())->exists()) {
-            $channel->members()->attach(auth()->id(), ['role' => 'member']);
+        if ($channel->isPublic() && ! $channel->isArchived() && ! $channel->members()->where('user_id', auth()->id())->exists()) {
+            $this->attachMember($channel);
         }
 
         $this->activeType = 'channel';
@@ -75,12 +81,15 @@ class Sidebar extends Component
         abort_unless(Feature::Channels->isEnabled(), 403);
 
         $this->validate([
-            'newChannelName' => 'required|string|max:255',
+            'newChannelName' => 'required|string|max:80',
         ]);
 
-        $channel = Channel::create([
+        if (! ChatRateLimiter::attempt($this, 'channels', 'newChannelName')) {
+            return;
+        }
+
+        $channel = Channel::createWithUniqueSlug([
             'name' => $this->newChannelName,
-            'slug' => Str::slug($this->newChannelName),
             'type' => 'public',
             'created_by' => auth()->id(),
         ]);
@@ -112,6 +121,10 @@ class Sidebar extends Component
             return;
         }
 
+        if (! ChatRateLimiter::attempt($this, 'direct_messages', 'dmUserId')) {
+            return;
+        }
+
         $conversation = auth()->user()->findOrCreateDirectMessage($this->dmUserId);
 
         $this->selectConversation($conversation->id);
@@ -134,10 +147,21 @@ class Sidebar extends Component
             ->whereNull('archived_at')
             ->findOrFail($channelId);
 
-        $channel->members()->syncWithoutDetaching([auth()->id() => ['role' => 'member']]);
+        $this->attachMember($channel);
 
         $this->selectChannel($channel->id);
         $this->showBrowseChannels = false;
+    }
+
+    protected function attachMember(Channel $channel): void
+    {
+        try {
+            $channel->members()->syncWithoutDetaching([auth()->id()]);
+        } catch (UniqueConstraintViolationException $exception) {
+            if (! $channel->hasMember(auth()->user())) {
+                throw $exception;
+            }
+        }
     }
 
     public function leaveChannel(int $channelId): void
@@ -161,6 +185,8 @@ class Sidebar extends Component
         $publicChannels = Channel::where('type', 'public')
             ->whereNull('archived_at')
             ->whereNotIn('id', $joinedChannels->pluck('id'))
+            ->orderBy('name')
+            ->limit(200)
             ->get();
 
         return $joinedChannels->merge($publicChannels)->sortBy('name')->values();
@@ -177,6 +203,7 @@ class Sidebar extends Component
         return Channel::where('type', 'public')
             ->whereNull('archived_at')
             ->whereNotIn('id', $joinedIds)
+            ->limit(200)
             ->orderBy('name')
             ->get();
     }
@@ -191,7 +218,37 @@ class Sidebar extends Component
         return FilamentTeamChatPlugin::get()
             ->getAvailableUsersQuery(auth()->user())
             ->orderBy('name')
+            ->limit(200)
             ->get();
+    }
+
+    #[Computed]
+    public function unreadCounts(): array
+    {
+        $counts = [];
+        foreach ([(new Channel)->getMorphClass() => $this->channels, (new Conversation)->getMorphClass() => $this->conversations] as $type => $models) {
+            if ($models->isEmpty()) {
+                $counts[$type] = [];
+
+                continue;
+            }
+
+            $counts[$type] = Message::query()
+                ->leftJoin('tc_read_receipts as receipts', function ($join) use ($type): void {
+                    $join->on('receipts.readable_id', '=', 'tc_messages.messageable_id')
+                        ->where('receipts.readable_type', $type)
+                        ->where('receipts.user_id', auth()->id());
+                })
+                ->where('tc_messages.messageable_type', $type)
+                ->whereIn('tc_messages.messageable_id', $models->modelKeys())
+                ->whereNull('tc_messages.parent_id')
+                ->whereRaw('tc_messages.id > COALESCE(receipts.last_read_message_id, 0)')
+                ->groupBy('tc_messages.messageable_id')
+                ->selectRaw('tc_messages.messageable_id, COUNT(*) as unread_count')
+                ->pluck('unread_count', 'messageable_id')->all();
+        }
+
+        return $counts;
     }
 
     public function render()

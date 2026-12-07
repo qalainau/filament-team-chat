@@ -10,6 +10,8 @@ use Filament\TeamChat\Models\UserStatus;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 trait HasTeamChat
 {
@@ -44,7 +46,7 @@ trait HasTeamChat
 
     public function getOrCreateStatus(): UserStatus
     {
-        return $this->userStatus ?? $this->userStatus()->create()->fresh();
+        return $this->userStatus()->firstOrCreate([]);
     }
 
     public function touchOnline(): void
@@ -57,21 +59,26 @@ trait HasTeamChat
      */
     public function findOrCreateDirectMessage(int|string $otherUserId): Conversation
     {
-        $existing = $this->conversations()
-            ->where('is_group', false)
-            ->whereHas('participants', fn ($q) => $q->where('user_id', $otherUserId))
-            ->first();
+        $ids = [$this->getKey(), $otherUserId];
+        sort($ids);
 
-        if ($existing) {
-            return $existing;
-        }
+        return Cache::lock('team-chat:dm:'.implode(':', $ids), 10)->block(5, function () use ($otherUserId): Conversation {
+            $existing = $this->conversations()
+                ->where('is_group', false)
+                ->whereHas('participants', fn ($q) => $q->where('user_id', $otherUserId))
+                ->first();
 
-        $conversation = Conversation::create(['is_group' => false]);
+            if ($existing) {
+                return $existing;
+            }
 
-        $userIds = array_unique([$this->getKey(), $otherUserId]);
-        $conversation->participants()->attach($userIds);
+            return DB::transaction(function () use ($otherUserId): Conversation {
+                $conversation = Conversation::create(['is_group' => false]);
+                $conversation->participants()->attach(array_unique([$this->getKey(), $otherUserId]));
 
-        return $conversation;
+                return $conversation;
+            });
+        });
     }
 
     /**

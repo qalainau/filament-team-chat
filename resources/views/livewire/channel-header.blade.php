@@ -76,5 +76,14 @@
                 </button>
             </div>
         </form>
+            @error('editName')
+                <p class="mt-1 text-sm text-red-600" role="alert">{{ $message }}</p>
+            @enderror
+            @error('editTopic')
+                <p class="mt-1 text-sm text-red-600" role="alert">{{ $message }}</p>
+            @enderror
+            @error('editType')
+                <p class="mt-1 text-sm text-red-600" role="alert">{{ $message }}</p>
+            @enderror
     @endif
 </div>

@@ -2,6 +2,7 @@
 
 namespace Filament\TeamChat\Models;
 
+use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
@@ -25,12 +26,18 @@ class Attachment extends Model
 
     public function getUrl(): string
     {
-        return Storage::disk($this->getDisk())->url($this->file_path);
+        $parameters = ['attachment' => $this->getKey()];
+
+        if ($tenant = Filament::getTenant()) {
+            $parameters['tenant'] = $tenant;
+        }
+
+        return Filament::getCurrentOrDefaultPanel()->route('team-chat.attachments.show', $parameters);
     }
 
     public function isImage(): bool
     {
-        return str_starts_with($this->mime_type, 'image/');
+        return in_array($this->mime_type, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true);
     }
 
     public function getFormattedFileSize(): string
@@ -48,8 +55,17 @@ class Attachment extends Model
         return $bytes.' B';
     }
 
-    protected function getDisk(): string
+    public function getDisk(): string
     {
-        return config('team-chat.uploads.disk', 'public');
+        $disk = config('team-chat.uploads.disk', 'local');
+
+        return Storage::disk($disk)->exists($this->file_path) ? $disk : 'public';
+    }
+
+    public function deleteFiles(): void
+    {
+        foreach (array_unique([config('team-chat.uploads.disk', 'local'), 'public']) as $disk) {
+            Storage::disk($disk)->delete($this->file_path);
+        }
     }
 }

@@ -2,6 +2,7 @@
 
 namespace Filament\TeamChat;
 
+use Filament\TeamChat\Commands\SecureAttachments;
 use Livewire\Livewire;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
@@ -14,6 +15,7 @@ class FilamentTeamChatServiceProvider extends PackageServiceProvider
     {
         $package->name(static::$name)
             ->hasConfigFile()
+            ->hasCommand(SecureAttachments::class)
             ->hasViews()
             ->hasTranslations()
             ->hasMigrations([

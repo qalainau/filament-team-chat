@@ -1,5 +1,7 @@
 <div class="border-t border-gray-200 dark:border-gray-700 p-4">
-    @if($messageableId)
+    @if($this->isReadOnly)
+        <p class="text-sm text-gray-500">{{ __('team-chat::messages.channel_read_only') }}</p>
+    @elseif($messageableId)
         <div class="relative">
             {{-- Mention suggestions --}}
             @if($showMentionSuggestions)
@@ -22,7 +24,7 @@
                     </button>
                     @foreach($this->mentionSuggestions as $user)
                         <button
-                            wire:click="insertMention('{{ $user->name }}')"
+                            wire:click="insertMention({{ \Illuminate\Support\Js::from($user->name) }})"
                             class="flex w-full items-center gap-2 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
                         >
                             <div class="flex h-6 w-6 items-center justify-center rounded-md bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 text-xs font-semibold">
@@ -41,7 +43,7 @@
                         <div class="flex items-center gap-1.5 rounded-md bg-gray-100 dark:bg-gray-700 px-2 py-1 text-xs text-gray-700 dark:text-gray-300">
                             <x-heroicon-o-paper-clip class="h-3.5 w-3.5 text-gray-400" />
                             <span class="max-w-32 truncate">{{ $file->getClientOriginalName() }}</span>
-                            <button wire:click="removeFile({{ $index }})" type="button" class="text-gray-400 hover:text-red-500">
+                            <button wire:click="removeFile({{ \Illuminate\Support\Js::from($index) }})" type="button" class="text-gray-400 hover:text-red-500">
                                 <x-heroicon-o-x-mark class="h-3.5 w-3.5" />
                             </button>
                         </div>
@@ -73,6 +75,15 @@
                     <x-heroicon-o-paper-airplane class="h-4 w-4" />
                 </button>
             </form>
+            @error('body')
+                <p class="mt-1 text-sm text-red-600" role="alert">{{ $message }}</p>
+            @enderror
+            @error('files')
+                <p class="mt-1 text-sm text-red-600" role="alert">{{ $message }}</p>
+            @enderror
+            @error('files.*')
+                <p class="mt-1 text-sm text-red-600" role="alert">{{ $message }}</p>
+            @enderror
         </div>
     @endif
 </div>

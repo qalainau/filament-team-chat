@@ -5,6 +5,8 @@ namespace Filament\TeamChat\Livewire;
 use Filament\TeamChat\Actions\SendMessage;
 use Filament\TeamChat\Enums\Feature;
 use Filament\TeamChat\Models\Message;
+use Filament\TeamChat\Support\ChatRateLimiter;
+use Filament\TeamChat\Support\ValidatesChatInput;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Isolate;
 use Livewire\Attributes\Locked;
@@ -14,11 +16,10 @@ use Livewire\Component;
 #[Isolate]
 class ThreadPanel extends Component
 {
-    #[Locked]
-    public ?int $parentMessageId = null;
+    use ValidatesChatInput;
 
     #[Locked]
-    public ?Message $parentMessage = null;
+    public ?int $parentMessageId = null;
 
     public string $replyBody = '';
 
@@ -34,36 +35,43 @@ class ThreadPanel extends Component
     {
         $message = Message::with(['user', 'mentions.user'])->find($messageId);
 
-        if (! $message?->isAccessibleBy(auth()->user())) {
+        if (! Feature::Threads->isEnabled() || ! $message?->isAccessibleBy(auth()->user()) || $message->parent_id !== null) {
             $this->parentMessageId = null;
-            $this->parentMessage = null;
 
             return;
         }
 
         $this->parentMessageId = $messageId;
-        $this->parentMessage = $message;
         $this->replyBody = '';
     }
 
     public function getRepliesProperty(): Collection
     {
-        if (! Message::find($this->parentMessageId)?->isAccessibleBy(auth()->user())) {
+        $parent = Message::find($this->parentMessageId);
+
+        if (! Feature::Threads->isEnabled() || ! $parent?->isAccessibleBy(auth()->user()) || $parent->parent_id !== null) {
             return collect();
         }
 
         return Message::where('parent_id', $this->parentMessageId)
             ->with(['user', 'mentions.user'])
-            ->orderBy('created_at')
-            ->get();
+            ->latest('id')
+            ->limit(200)
+            ->get()->reverse()->values();
     }
 
     public function sendReply(): void
     {
         $parent = Message::find($this->parentMessageId);
-        abort_unless($parent?->isAccessibleBy(auth()->user()), 403);
+        abort_unless($parent?->isWritableBy(auth()->user()) && $parent->parent_id === null, 403);
 
-        if (! Feature::Threads->isEnabled() || ! $this->parentMessage || trim($this->replyBody) === '') {
+        if (! Feature::Threads->isEnabled() || trim($this->replyBody) === '') {
+            return;
+        }
+
+        $this->validate(['replyBody' => 'required|string|max:10000']);
+
+        if (! ChatRateLimiter::attempt($this, 'messages', 'replyBody')) {
             return;
         }
 
@@ -80,6 +88,10 @@ class ThreadPanel extends Component
 
     public function render()
     {
-        return view('team-chat::livewire.thread-panel');
+        $parent = Feature::Threads->isEnabled() ? Message::with(['user', 'mentions.user'])->find($this->parentMessageId) : null;
+
+        return view('team-chat::livewire.thread-panel', [
+            'parentMessage' => $parent?->isAccessibleBy(auth()->user()) && $parent->parent_id === null ? $parent : null,
+        ]);
     }
 }
