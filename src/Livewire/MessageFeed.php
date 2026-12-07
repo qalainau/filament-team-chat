@@ -10,14 +10,17 @@ use Filament\TeamChat\Models\Conversation;
 use Filament\TeamChat\Models\Message;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Isolate;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 #[Isolate]
 class MessageFeed extends Component
 {
+    #[Locked]
     public ?string $messageableType = null;
 
+    #[Locked]
     public ?int $messageableId = null;
 
     public int $lastMessageId = 0;
@@ -34,6 +37,12 @@ class MessageFeed extends Component
     #[On('channel-selected')]
     public function loadChannel(int $channelId): void
     {
+        $channel = Channel::find($channelId);
+
+        if (! $channel || ! $channel->isAccessibleBy(auth()->user())) {
+            return;
+        }
+
         $this->messageableType = Channel::class;
         $this->messageableId = $channelId;
         $this->lastMessageId = 0;
@@ -42,6 +51,12 @@ class MessageFeed extends Component
     #[On('conversation-selected')]
     public function loadConversation(int $conversationId): void
     {
+        $conversation = Conversation::find($conversationId);
+
+        if (! $conversation || ! $conversation->hasParticipant(auth()->user())) {
+            return;
+        }
+
         $this->messageableType = Conversation::class;
         $this->messageableId = $conversationId;
         $this->lastMessageId = 0;
@@ -55,11 +70,13 @@ class MessageFeed extends Component
 
     public function getMessagesProperty(): Collection
     {
-        if (! $this->messageableType || ! $this->messageableId) {
+        $messageable = $this->getAccessibleMessageable();
+
+        if (! $messageable) {
             return collect();
         }
 
-        $messages = Message::where('messageable_type', $this->messageableType)
+        $messages = Message::where('messageable_type', $messageable->getMorphClass())
             ->where('messageable_id', $this->messageableId)
             ->whereNull('parent_id')
             ->with(['user', 'reactions.user', 'attachments', 'mentions.user'])
@@ -69,23 +86,27 @@ class MessageFeed extends Component
 
         if ($messages->isNotEmpty()) {
             $this->lastMessageId = $messages->last()->id;
-            $this->markAsRead();
+            app(MarkAsRead::class)->execute($messageable, auth()->id());
         }
 
         return $messages;
     }
 
-    protected function markAsRead(): void
+    protected function getAccessibleMessageable(): Channel|Conversation|null
     {
-        if (! $this->messageableType || ! $this->messageableId) {
-            return;
+        if ($this->messageableType === Channel::class) {
+            $channel = Channel::find($this->messageableId);
+
+            return $channel?->isAccessibleBy(auth()->user()) ? $channel : null;
         }
 
-        $messageable = $this->messageableType::find($this->messageableId);
+        if ($this->messageableType === Conversation::class) {
+            $conversation = Conversation::find($this->messageableId);
 
-        if ($messageable) {
-            app(MarkAsRead::class)->execute($messageable, auth()->id());
+            return $conversation?->hasParticipant(auth()->user()) ? $conversation : null;
         }
+
+        return null;
     }
 
     public ?int $editingMessageId = null;
@@ -106,6 +127,9 @@ class MessageFeed extends Component
     public function addReaction(int $messageId, string $emoji): void
     {
         abort_unless(Feature::Reactions->isEnabled(), 403);
+
+        $message = Message::find($messageId);
+        abort_unless($message?->isAccessibleBy(auth()->user()), 403);
 
         app(ToggleReaction::class)->execute($messageId, auth()->id(), $emoji);
         $this->emojiPickerMessageId = null;
@@ -160,6 +184,12 @@ class MessageFeed extends Component
     public function openThread(int $messageId): void
     {
         if (! Feature::Threads->isEnabled()) {
+            return;
+        }
+
+        $message = Message::find($messageId);
+
+        if (! $message?->isAccessibleBy(auth()->user())) {
             return;
         }
 

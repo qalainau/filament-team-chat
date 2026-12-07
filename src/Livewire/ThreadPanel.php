@@ -7,14 +7,17 @@ use Filament\TeamChat\Enums\Feature;
 use Filament\TeamChat\Models\Message;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Isolate;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 #[Isolate]
 class ThreadPanel extends Component
 {
+    #[Locked]
     public ?int $parentMessageId = null;
 
+    #[Locked]
     public ?Message $parentMessage = null;
 
     public string $replyBody = '';
@@ -29,14 +32,23 @@ class ThreadPanel extends Component
     #[On('open-thread')]
     public function loadThread(int $messageId): void
     {
+        $message = Message::with(['user', 'mentions.user'])->find($messageId);
+
+        if (! $message?->isAccessibleBy(auth()->user())) {
+            $this->parentMessageId = null;
+            $this->parentMessage = null;
+
+            return;
+        }
+
         $this->parentMessageId = $messageId;
-        $this->parentMessage = Message::with(['user', 'mentions.user'])->find($messageId);
+        $this->parentMessage = $message;
         $this->replyBody = '';
     }
 
     public function getRepliesProperty(): Collection
     {
-        if (! $this->parentMessageId) {
+        if (! Message::find($this->parentMessageId)?->isAccessibleBy(auth()->user())) {
             return collect();
         }
 
@@ -48,12 +60,15 @@ class ThreadPanel extends Component
 
     public function sendReply(): void
     {
+        $parent = Message::find($this->parentMessageId);
+        abort_unless($parent?->isAccessibleBy(auth()->user()), 403);
+
         if (! Feature::Threads->isEnabled() || ! $this->parentMessage || trim($this->replyBody) === '') {
             return;
         }
 
         app(SendMessage::class)->execute(
-            messageable: $this->parentMessage->messageable,
+            messageable: $parent->messageable,
             userId: auth()->id(),
             body: $this->replyBody,
             parentId: $this->parentMessageId,

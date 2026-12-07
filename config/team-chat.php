@@ -72,6 +72,13 @@ return [
         'disk' => 'public',
         'directory' => 'team-chat-attachments',
         'max_size' => 10240, // KB
+        /**
+         * HTML, SVG, XML and script types must never be added because files are served from the panel's origin.
+         */
+        'allowed_extensions' => [
+            'jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'txt', 'csv', 'zip',
+            'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'mp3', 'mp4', 'mov',
+        ],
     ],
 
     /*

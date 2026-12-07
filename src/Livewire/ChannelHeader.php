@@ -5,21 +5,26 @@ namespace Filament\TeamChat\Livewire;
 use Filament\TeamChat\Models\Channel;
 use Filament\TeamChat\Models\Conversation;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 class ChannelHeader extends Component
 {
+    #[Locked]
     public ?string $headerType = null;
 
     public ?string $headerName = null;
 
     public ?string $headerDescription = null;
 
+    #[Locked]
     public ?int $headerModelId = null;
 
+    #[Locked]
     public int $memberCount = 0;
 
+    #[Locked]
     public bool $isOwner = false;
 
     public bool $isEditing = false;
@@ -44,7 +49,7 @@ class ChannelHeader extends Component
     {
         $channel = Channel::with('members')->find($channelId);
 
-        if ($channel) {
+        if ($channel?->isAccessibleBy(auth()->user())) {
             $this->headerType = 'channel';
             $this->headerModelId = $channelId;
             $this->headerName = $channel->name;
@@ -60,7 +65,7 @@ class ChannelHeader extends Component
     {
         $conversation = Conversation::with('participants')->find($conversationId);
 
-        if ($conversation) {
+        if ($conversation?->hasParticipant(auth()->user())) {
             $this->headerType = 'conversation';
             $this->headerModelId = $conversationId;
             $this->headerName = $conversation->getDisplayNameForUser(auth()->user());
@@ -73,15 +78,11 @@ class ChannelHeader extends Component
 
     public function startEditing(): void
     {
-        if ($this->headerType !== 'channel' || ! $this->isOwner) {
-            return;
-        }
+        abort_unless($this->headerType === 'channel', 403);
 
         $channel = Channel::find($this->headerModelId);
 
-        if (! $channel) {
-            return;
-        }
+        abort_unless($channel?->isOwnedBy(auth()->user()), 403);
 
         $this->editName = $channel->name;
         $this->editTopic = $channel->topic ?? '';
@@ -96,20 +97,16 @@ class ChannelHeader extends Component
 
     public function saveChannel(): void
     {
-        if ($this->headerType !== 'channel' || ! $this->isOwner) {
-            return;
-        }
+        abort_unless($this->headerType === 'channel', 403);
+
+        $channel = Channel::find($this->headerModelId);
+
+        abort_unless($channel?->isOwnedBy(auth()->user()), 403);
 
         $this->validate([
             'editName' => 'required|string|max:255',
             'editType' => 'required|in:public,private',
         ]);
-
-        $channel = Channel::find($this->headerModelId);
-
-        if (! $channel) {
-            return;
-        }
 
         $channel->update([
             'name' => $this->editName,
@@ -133,15 +130,11 @@ class ChannelHeader extends Component
 
     public function archiveChannel(): void
     {
-        if ($this->headerType !== 'channel' || ! $this->headerModelId || ! $this->isOwner) {
-            return;
-        }
+        abort_unless($this->headerType === 'channel', 403);
 
         $channel = Channel::find($this->headerModelId);
 
-        if (! $channel) {
-            return;
-        }
+        abort_unless($channel?->isOwnedBy(auth()->user()), 403);
 
         $channel->update(['archived_at' => now()]);
         $this->dispatch('channel-archived');

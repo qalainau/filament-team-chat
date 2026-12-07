@@ -4,6 +4,7 @@ namespace Filament\TeamChat\Models;
 
 use Filament\TeamChat\Database\Factories\MessageFactory;
 use Filament\TeamChat\Support\MessageRenderer;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -85,6 +86,19 @@ class Message extends Model
             ->mapWithKeys(fn (Mention $mention): array => [$mention->user->getKey() => $mention->user->name]);
 
         return app(MessageRenderer::class)->render($body ?? $this->body, $mentionedUsers);
+    }
+
+    public function isAccessibleBy(Authenticatable $user): bool
+    {
+        if ($this->messageable_type === (new Channel)->getMorphClass()) {
+            return Channel::find($this->messageable_id)?->isAccessibleBy($user) ?? false;
+        }
+
+        if ($this->messageable_type === (new Conversation)->getMorphClass()) {
+            return Conversation::find($this->messageable_id)?->hasParticipant($user) ?? false;
+        }
+
+        return false;
     }
 
     public function isEdited(): bool

@@ -5,6 +5,7 @@ namespace Filament\TeamChat\Models;
 use Filament\TeamChat\Concerns\BelongsToTeam;
 use Filament\TeamChat\Concerns\HasReadReceipts;
 use Filament\TeamChat\Database\Factories\ConversationFactory;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -42,6 +43,11 @@ class Conversation extends Model
     public function messages(): MorphMany
     {
         return $this->morphMany(Message::class, 'messageable');
+    }
+
+    public function hasParticipant(Authenticatable $user): bool
+    {
+        return $this->participants()->whereKey($user->getAuthIdentifier())->exists();
     }
 
     public function getDisplayNameForUser(Model $user): string

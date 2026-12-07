@@ -3,6 +3,7 @@
 namespace Filament\TeamChat\Livewire;
 
 use Filament\TeamChat\FilamentTeamChatPlugin;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -10,6 +11,7 @@ class UserProfileCard extends Component
 {
     public bool $isOpen = false;
 
+    #[Locked]
     public int|string|null $userId = null;
 
     public ?string $displayName = null;
@@ -27,6 +29,11 @@ class UserProfileCard extends Component
     #[On('show-profile')]
     public function loadProfile(int|string $userId): void
     {
+        if ((string) $userId !== (string) auth()->id()
+            && ! FilamentTeamChatPlugin::get()->getAvailableUsersQuery(auth()->user())->whereKey($userId)->exists()) {
+            return;
+        }
+
         $userModel = config('team-chat.user_model');
         $user = $userModel::with('userStatus')->find($userId);
 

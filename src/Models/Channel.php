@@ -5,6 +5,7 @@ namespace Filament\TeamChat\Models;
 use Filament\TeamChat\Concerns\BelongsToTeam;
 use Filament\TeamChat\Concerns\HasReadReceipts;
 use Filament\TeamChat\Database\Factories\ChannelFactory;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -54,6 +55,21 @@ class Channel extends Model
     public function messages(): MorphMany
     {
         return $this->morphMany(Message::class, 'messageable');
+    }
+
+    public function hasMember(Authenticatable $user): bool
+    {
+        return $this->members()->whereKey($user->getAuthIdentifier())->exists();
+    }
+
+    public function isOwnedBy(Authenticatable $user): bool
+    {
+        return $this->members()->whereKey($user->getAuthIdentifier())->wherePivot('role', 'owner')->exists();
+    }
+
+    public function isAccessibleBy(Authenticatable $user): bool
+    {
+        return $this->isPublic() || $this->hasMember($user);
     }
 
     public function isPublic(): bool

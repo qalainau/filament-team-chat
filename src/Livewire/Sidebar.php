@@ -5,17 +5,21 @@ namespace Filament\TeamChat\Livewire;
 use Filament\TeamChat\Enums\Feature;
 use Filament\TeamChat\FilamentTeamChatPlugin;
 use Filament\TeamChat\Models\Channel;
+use Filament\TeamChat\Models\Conversation;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Isolate;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 #[Isolate]
 class Sidebar extends Component
 {
+    #[Locked]
     public ?string $activeType = null;
 
+    #[Locked]
     public ?int $activeId = null;
 
     public string $newChannelName = '';
@@ -31,6 +35,7 @@ class Sidebar extends Component
         abort_unless(Feature::Channels->isEnabled(), 403);
 
         $channel = Channel::findOrFail($channelId);
+        abort_unless($channel->isAccessibleBy(auth()->user()), 403);
 
         // Auto-join public channels on first access
         if ($channel->isPublic() && ! $channel->members()->where('user_id', auth()->id())->exists()) {
@@ -51,6 +56,9 @@ class Sidebar extends Component
 
     public function selectConversation(int $conversationId): void
     {
+        $conversation = Conversation::find($conversationId);
+        abort_unless($conversation?->hasParticipant(auth()->user()), 403);
+
         $this->activeType = 'conversation';
         $this->activeId = $conversationId;
         $this->dispatch('conversation-selected', conversationId: $conversationId);

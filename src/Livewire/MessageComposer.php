@@ -7,6 +7,7 @@ use Filament\TeamChat\FilamentTeamChatPlugin;
 use Filament\TeamChat\Models\Channel;
 use Filament\TeamChat\Models\Conversation;
 use Illuminate\Support\Collection;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -16,8 +17,10 @@ class MessageComposer extends Component
 {
     use WithFileUploads;
 
+    #[Locked]
     public ?string $messageableType = null;
 
+    #[Locked]
     public ?int $messageableId = null;
 
     public string $body = '';
@@ -32,17 +35,21 @@ class MessageComposer extends Component
     public function mount(?string $initialType = null, ?int $initialId = null): void
     {
         if ($initialType === 'channel' && $initialId) {
-            $this->messageableType = Channel::class;
-            $this->messageableId = $initialId;
+            $this->setChannel($initialId);
         } elseif ($initialType === 'conversation' && $initialId) {
-            $this->messageableType = Conversation::class;
-            $this->messageableId = $initialId;
+            $this->setConversation($initialId);
         }
     }
 
     #[On('channel-selected')]
     public function setChannel(int $channelId): void
     {
+        $channel = Channel::find($channelId);
+
+        if (! $channel || ! $channel->isAccessibleBy(auth()->user())) {
+            return;
+        }
+
         $this->messageableType = Channel::class;
         $this->messageableId = $channelId;
         $this->resetComposer();
@@ -51,6 +58,12 @@ class MessageComposer extends Component
     #[On('conversation-selected')]
     public function setConversation(int $conversationId): void
     {
+        $conversation = Conversation::find($conversationId);
+
+        if (! $conversation || ! $conversation->hasParticipant(auth()->user())) {
+            return;
+        }
+
         $this->messageableType = Conversation::class;
         $this->messageableId = $conversationId;
         $this->resetComposer();
@@ -94,17 +107,29 @@ class MessageComposer extends Component
 
     public function sendMessage(): void
     {
-        if (! $this->messageableType || ! $this->messageableId) {
-            return;
-        }
+        abort_unless(in_array($this->messageableType, [Channel::class, Conversation::class], true), 403);
+
+        $messageable = $this->messageableType::find($this->messageableId);
+        abort_unless($messageable instanceof Channel
+            ? $messageable->isAccessibleBy(auth()->user())
+            : $messageable instanceof Conversation && $messageable->hasParticipant(auth()->user()), 403);
+
+        $extensions = implode(',', config('team-chat.uploads.allowed_extensions', [
+            'jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'txt', 'csv', 'zip',
+            'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'mp3', 'mp4', 'mov',
+        ]));
+
+        $this->validate([
+            'body' => 'nullable|string|max:10000',
+            'files' => 'array|max:10',
+            'files.*' => ['file', 'max:'.config('team-chat.uploads.max_size', 10240), 'mimes:'.$extensions, 'extensions:'.$extensions],
+        ]);
 
         if (trim($this->body) === '' && empty($this->files)) {
             return;
         }
 
         $body = trim($this->body) !== '' ? $this->body : '📎 '.__('team-chat::messages.attached_file');
-
-        $messageable = $this->messageableType::findOrFail($this->messageableId);
 
         app(SendMessage::class)->execute(
             messageable: $messageable,
