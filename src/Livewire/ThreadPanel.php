@@ -30,7 +30,7 @@ class ThreadPanel extends Component
     public function loadThread(int $messageId): void
     {
         $this->parentMessageId = $messageId;
-        $this->parentMessage = Message::with('user')->find($messageId);
+        $this->parentMessage = Message::with(['user', 'mentions.user'])->find($messageId);
         $this->replyBody = '';
     }
 
@@ -41,7 +41,7 @@ class ThreadPanel extends Component
         }
 
         return Message::where('parent_id', $this->parentMessageId)
-            ->with('user')
+            ->with(['user', 'mentions.user'])
             ->orderBy('created_at')
             ->get();
     }

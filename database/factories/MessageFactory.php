@@ -4,8 +4,8 @@ namespace Filament\TeamChat\Database\Factories;
 
 use Filament\TeamChat\Models\Channel;
 use Filament\TeamChat\Models\Message;
+use Filament\TeamChat\Support\MessageRenderer;
 use Illuminate\Database\Eloquent\Factories\Factory;
-use Illuminate\Support\Str;
 
 class MessageFactory extends Factory
 {
@@ -20,7 +20,7 @@ class MessageFactory extends Factory
             'messageable_id' => 1,
             'user_id' => 1,
             'body' => $body,
-            'body_html' => Str::markdown($body),
+            'body_html' => app(MessageRenderer::class)->toHtml($body),
         ];
     }
 }

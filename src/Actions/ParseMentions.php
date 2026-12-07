@@ -6,6 +6,7 @@ use Filament\TeamChat\Models\Channel;
 use Filament\TeamChat\Models\Mention;
 use Filament\TeamChat\Models\Message;
 use Filament\TeamChat\Notifications\NewMentionNotification;
+use Filament\TeamChat\Support\MessageRenderer;
 
 class ParseMentions
 {
@@ -25,12 +26,6 @@ class ParseMentions
                 'type' => 'channel',
             ]);
 
-            $bodyHtml = preg_replace(
-                '/@channel\b/',
-                '<span class="tc-mention tc-mention--channel">@channel</span>',
-                $bodyHtml,
-            );
-
             $this->notifyChannelMembers($message, 'channel');
         }
 
@@ -41,12 +36,6 @@ class ParseMentions
                 'type' => 'here',
             ]);
 
-            $bodyHtml = preg_replace(
-                '/@here\b/',
-                '<span class="tc-mention tc-mention--here">@here</span>',
-                $bodyHtml,
-            );
-
             if (! preg_match('/@channel\b/', $message->body)) {
                 $this->notifyChannelMembers($message, 'here');
             }
@@ -54,6 +43,8 @@ class ParseMentions
 
         // Parse @username mentions
         preg_match_all('/@(\w+)/', $message->body, $matches);
+
+        $mentionedUsers = [];
 
         $mentionedNames = collect($matches[1] ?? [])
             ->reject(fn (string $name) => in_array($name, ['channel', 'here']))
@@ -63,6 +54,8 @@ class ParseMentions
             $users = $userModel::whereIn('name', $mentionedNames->all())->get();
 
             foreach ($users as $user) {
+                $mentionedUsers[$user->getKey()] = $user->name;
+
                 Mention::create([
                     'message_id' => $message->id,
                     'user_id' => $user->id,
@@ -73,16 +66,10 @@ class ParseMentions
                 if ($user->id !== $message->user_id) {
                     $user->notify(new NewMentionNotification($message, 'user'));
                 }
-
-                $bodyHtml = preg_replace(
-                    '/@'.preg_quote($user->name, '/').'\b/',
-                    '<span class="tc-mention tc-mention--user" data-user-id="'.$user->id.'">@'.e($user->name).'</span>',
-                    $bodyHtml,
-                );
             }
         }
 
-        return $bodyHtml;
+        return app(MessageRenderer::class)->highlightMentions($bodyHtml, $mentionedUsers);
     }
 
     protected function notifyChannelMembers(Message $message, string $mentionType): void

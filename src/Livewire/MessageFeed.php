@@ -9,7 +9,6 @@ use Filament\TeamChat\Models\Channel;
 use Filament\TeamChat\Models\Conversation;
 use Filament\TeamChat\Models\Message;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 use Livewire\Attributes\Isolate;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -63,7 +62,7 @@ class MessageFeed extends Component
         $messages = Message::where('messageable_type', $this->messageableType)
             ->where('messageable_id', $this->messageableId)
             ->whereNull('parent_id')
-            ->with(['user', 'reactions.user', 'attachments'])
+            ->with(['user', 'reactions.user', 'attachments', 'mentions.user'])
             ->withCount('replies')
             ->orderBy('created_at')
             ->get();
@@ -140,10 +139,7 @@ class MessageFeed extends Component
 
         $message->update([
             'body' => $this->editBody,
-            'body_html' => Str::markdown($this->editBody, [
-                'html_input' => 'strip',
-                'allow_unsafe_links' => false,
-            ]),
+            'body_html' => $message->renderBodyHtml($this->editBody),
             'edited_at' => now(),
         ]);
 

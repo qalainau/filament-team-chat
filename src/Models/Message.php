@@ -3,6 +3,7 @@
 namespace Filament\TeamChat\Models;
 
 use Filament\TeamChat\Database\Factories\MessageFactory;
+use Filament\TeamChat\Support\MessageRenderer;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -69,6 +70,21 @@ class Message extends Model
     public function attachments(): HasMany
     {
         return $this->hasMany(Attachment::class);
+    }
+
+    /**
+     * Render the message body to safe HTML from its Markdown source.
+     *
+     * The stored body_html column is never output directly, so rows written before it was sanitized cannot inject markup.
+     */
+    public function renderBodyHtml(?string $body = null): string
+    {
+        $mentionedUsers = $this->mentions
+            ->where('type', 'user')
+            ->filter(fn (Mention $mention): bool => $mention->user !== null)
+            ->mapWithKeys(fn (Mention $mention): array => [$mention->user->getKey() => $mention->user->name]);
+
+        return app(MessageRenderer::class)->render($body ?? $this->body, $mentionedUsers);
     }
 
     public function isEdited(): bool

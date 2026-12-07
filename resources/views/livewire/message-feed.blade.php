@@ -89,7 +89,7 @@
                         </form>
                     @else
                         <div class="prose prose-sm dark:prose-invert max-w-none text-gray-700 dark:text-gray-300">
-                            {!! $message->body_html !!}
+                            {!! $message->renderBodyHtml() !!}
                         </div>
                     @endif
 

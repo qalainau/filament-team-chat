@@ -26,7 +26,7 @@
                         </span>
                     </div>
                     <div class="prose prose-sm dark:prose-invert max-w-none text-gray-700 dark:text-gray-300">
-                        {!! $parentMessage->body_html !!}
+                        {!! $parentMessage->renderBodyHtml() !!}
                     </div>
                 </div>
             </div>
@@ -55,7 +55,7 @@
                         </span>
                     </div>
                     <div class="prose prose-sm dark:prose-invert max-w-none text-gray-700 dark:text-gray-300">
-                        {!! $reply->body_html !!}
+                        {!! $reply->renderBodyHtml() !!}
                     </div>
                 </div>
             </div>

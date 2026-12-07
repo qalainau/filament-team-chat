@@ -6,9 +6,9 @@ use Filament\TeamChat\Models\Attachment;
 use Filament\TeamChat\Models\Conversation;
 use Filament\TeamChat\Models\Message;
 use Filament\TeamChat\Notifications\NewDirectMessageNotification;
+use Filament\TeamChat\Support\MessageRenderer;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Str;
 
 class SendMessage
 {
@@ -17,10 +17,7 @@ class SendMessage
      */
     public function execute(Model $messageable, int|string $userId, string $body, ?int $parentId = null, array $files = []): Message
     {
-        $bodyHtml = Str::markdown($body, [
-            'html_input' => 'strip',
-            'allow_unsafe_links' => false,
-        ]);
+        $bodyHtml = app(MessageRenderer::class)->toHtml($body);
 
         $message = Message::create([
             'messageable_type' => $messageable->getMorphClass(),
